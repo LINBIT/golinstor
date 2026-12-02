@@ -278,6 +278,7 @@ func TestResourceCacheInvalidation(t *testing.T) {
 		name                 string
 		request              string
 		call                 func(cl *client.Client) error
+		response             *TestResponse
 		expectSnapshotReload bool
 	}{
 		{
@@ -286,6 +287,27 @@ func TestResourceCacheInvalidation(t *testing.T) {
 			call: func(cl *client.Client) error {
 				return cl.ResourceDefinitions.Truncate(context.Background(), "res", &client.ResourceDefinitionTruncateOpts{DeleteEmptyResourceDefinition: true})
 			},
+		},
+		{
+			name:    "cbt-session-start",
+			request: "POST /v1/resource-definitions/res/snapshots/snap/cbt-session",
+			call: func(cl *client.Client) error {
+				_, err := cl.Resources.StartCbtSession(context.Background(), "res", "snap", "node1")
+				return err
+			},
+			response: &TestResponse{
+				Code: http.StatusCreated,
+				Body: client.CbtSession{ResourceName: "cbt-res-snap", Node: "node1", CbtId: "A53B547A6589E9D2"},
+			},
+			expectSnapshotReload: true,
+		},
+		{
+			name:    "cbt-session-finish",
+			request: "DELETE /v1/resource-definitions/res/snapshots/snap/cbt-session",
+			call: func(cl *client.Client) error {
+				return cl.Resources.FinishCbtSession(context.Background(), "res", "snap")
+			},
+			expectSnapshotReload: true,
 		},
 		{
 			name:    "node-lost",
@@ -307,12 +329,16 @@ func TestResourceCacheInvalidation(t *testing.T) {
 
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
+			response := TestResponse{Code: http.StatusOK}
+			if tc.response != nil {
+				response = *tc.response
+			}
 			testSrv := TestServer{
 				counter: make(map[string]int),
 				responses: map[string]TestResponse{
 					resourceViewRequest: {Code: http.StatusOK, Body: []client.ResourceWithVolumes{{Resource: client.Resource{Name: "res", NodeName: "node1"}}}},
 					snapshotViewRequest: {Code: http.StatusOK, Body: []client.Snapshot{{Name: "snap", ResourceName: "res", Nodes: []string{"node1"}}}},
-					tc.request:          {Code: http.StatusOK},
+					tc.request:          response,
 				},
 			}
 			srv := httptest.NewServer(&testSrv)

@@ -287,6 +287,29 @@ func (r *resourceCacheProvider) RollbackSnapshot(ctx context.Context, resName, s
 	return r.cl.RollbackSnapshot(ctx, resName, snapName)
 }
 
+func (r *resourceCacheProvider) StartCbtSession(ctx context.Context, resName, snapName, nodeName string) (client.CbtSession, error) {
+	// The session creates a temporary resource and sets a property on the
+	// snapshot
+	defer r.cache.resourceCache.Invalidate()
+	defer r.cache.snapshotCache.Invalidate()
+	return r.cl.StartCbtSession(ctx, resName, snapName, nodeName)
+}
+
+func (r *resourceCacheProvider) GetCbtSession(ctx context.Context, resName, snapName string) (client.CbtSession, error) {
+	return r.cl.GetCbtSession(ctx, resName, snapName)
+}
+
+func (r *resourceCacheProvider) GetCbtExtents(ctx context.Context, resName, snapName string, volNr int, opts ...*client.CbtExtentsOpts) (client.CbtExtents, error) {
+	return r.cl.GetCbtExtents(ctx, resName, snapName, volNr, opts...)
+}
+
+func (r *resourceCacheProvider) FinishCbtSession(ctx context.Context, resName, snapName string) error {
+	// Finishing deletes the temporary resource and the snapshot's property
+	defer r.cache.resourceCache.Invalidate()
+	defer r.cache.snapshotCache.Invalidate()
+	return r.cl.FinishCbtSession(ctx, resName, snapName)
+}
+
 func (r *resourceCacheProvider) GetConnections(ctx context.Context, resName, nodeAName, nodeBName string, opts ...*client.ListOpts) ([]client.ResourceConnection, error) {
 	return r.cl.GetConnections(ctx, resName, nodeAName, nodeBName, opts...)
 }

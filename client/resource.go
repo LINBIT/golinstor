@@ -415,6 +415,78 @@ type SnapshotDeleteOpts struct {
 	DeleteEmptyResourceDefinition bool `url:"delete_empty_resource_definition"`
 }
 
+// CbtSession is the open changed block tracking session of a snapshot created
+// with the flag linstor.FlagCbt.
+type CbtSession struct {
+	// ResourceName is the temporary resource the snapshot is restored into.
+	ResourceName string `json:"resource_name"`
+	// Node where the devices are readable.
+	Node string `json:"node"`
+	// CbtId is the bookmark id of the snapshot (its property Cbt/Id), to store
+	// after a successful backup.
+	CbtId   string             `json:"cbt_id"`
+	Volumes []CbtSessionVolume `json:"volumes"`
+}
+
+type CbtSessionVolume struct {
+	VolumeNumber int32 `json:"volume_number"`
+	// DevicePath is the read-only device on the session's node.
+	DevicePath string `json:"device_path"`
+	// VolumeSize is the readable size of the device in bytes.
+	VolumeSize int64 `json:"volume_size"`
+}
+
+// CbtExtents is one page of the extents of a volume.
+type CbtExtents struct {
+	// BaseCbtId is the bookmark id of the CBT snapshot the changes are
+	// relative to. Only if it is the id of the last successful backup, an
+	// incremental backup with these extents is complete. Not set in mode zero.
+	BaseCbtId string `json:"base_cbt_id,omitempty"`
+	// Since is the start time of the tracking interval as reported by DRBD.
+	// It may be empty, and is never set in mode zero.
+	Since string `json:"since,omitempty"`
+	// VolumeSize is the size of the volume in bytes.
+	VolumeSize int64       `json:"volume_size"`
+	Extents    []CbtExtent `json:"extents"`
+	// NextOffset is the start offset of the next page. It is 0 if the page
+	// reaches the end of the volume.
+	NextOffset int64 `json:"next_offset,omitempty"`
+}
+
+type CbtExtent struct {
+	// Start is the byte offset of the extent.
+	Start int64 `json:"start"`
+	// Length is the size of the extent in bytes.
+	Length int64 `json:"length"`
+	// Dirty is set if the extent changed since the previous CBT snapshot. Not
+	// set in mode zero.
+	Dirty bool `json:"dirty,omitempty"`
+	// Zero is set if the extent was never written since the volume was created.
+	Zero bool `json:"zero"`
+}
+
+type CbtExtentsMode string
+
+const (
+	// CbtExtentsModeDirty returns extents with the flags dirty and zero, for
+	// incremental backups. It is the default.
+	CbtExtentsModeDirty CbtExtentsMode = "dirty"
+	// CbtExtentsModeZero returns extents with the flag zero only, for full
+	// backups. It works without a tracking interval, e.g. for the first CBT
+	// snapshot of a volume.
+	CbtExtentsModeZero CbtExtentsMode = "zero"
+)
+
+type CbtExtentsOpts struct {
+	// StartOffset is the byte offset to start at. An extent crossing it is
+	// clipped to start there.
+	StartOffset int64 `url:"start_offset,omitempty"`
+	// MaxExtents limits the number of extents in the page. 0 uses the
+	// controller's default.
+	MaxExtents int32          `url:"max_extents,omitempty"`
+	Mode       CbtExtentsMode `url:"mode,omitempty"`
+}
+
 type ToggleDiskDiskfulProps struct {
 	LayerList []devicelayerkind.DeviceLayerKind `json:"layer_list,omitempty"`
 }
@@ -473,6 +545,26 @@ type ResourceProvider interface {
 	RestoreVolumeDefinitionSnapshot(ctx context.Context, origResName, snapName string, snapRestoreConf SnapshotRestore) error
 	// RollbackSnapshot rolls back a snapshot from a specific resource
 	RollbackSnapshot(ctx context.Context, resName, snapName string) error
+	// StartCbtSession makes a CBT snapshot readable for a backup on the given
+	// node. The session stays until FinishCbtSession, even if the backup fails.
+	// A snapshot created without linstor.FlagCbt fails with
+	// linstor.FailCbtFullBackupRequired, and a snapshot that already has a
+	// session fails with linstor.FailInUse.
+	// Requires LINSTOR 1.36.0 (REST API 1.30.0) or newer.
+	StartCbtSession(ctx context.Context, resName, snapName, nodeName string) (CbtSession, error)
+	// GetCbtSession returns the open CBT session of a snapshot. It returns
+	// NotFoundError if the snapshot or its session is missing, or if the
+	// session is broken.
+	GetCbtSession(ctx context.Context, resName, snapName string) (CbtSession, error)
+	// GetCbtExtents returns one page of the extents of a volume of a snapshot
+	// with an open CBT session. In mode dirty, a snapshot without a tracking
+	// interval, e.g. the first CBT snapshot of a volume, fails with
+	// linstor.FailCbtFullBackupRequired. If the session is missing or broken,
+	// it returns NotFoundError; finish the session and start a new one.
+	GetCbtExtents(ctx context.Context, resName, snapName string, volNr int, opts ...*CbtExtentsOpts) (CbtExtents, error)
+	// FinishCbtSession closes the CBT session of a snapshot and deletes its
+	// temporary resource. Without a session it returns NotFoundError.
+	FinishCbtSession(ctx context.Context, resName, snapName string) error
 	// ModifyDRBDProxy is used to modify drbd-proxy properties
 	ModifyDRBDProxy(ctx context.Context, resName string, props DrbdProxyModify) error
 	// EnableDRBDProxy is used to enable drbd-proxy with the rest-api call from the function enableDisableDRBDProxy
@@ -801,6 +893,69 @@ func (n *ResourceService) RestoreVolumeDefinitionSnapshot(ctx context.Context, o
 // RollbackSnapshot rolls back a snapshot from a specific resource
 func (n *ResourceService) RollbackSnapshot(ctx context.Context, resName, snapName string) error {
 	_, err := n.client.doPOST(ctx, "/v1/resource-definitions/"+resName+"/snapshot-rollback/"+snapName, nil)
+	return err
+}
+
+// StartCbtSession makes a CBT snapshot readable for a backup on the given
+// node. The session stays until FinishCbtSession, even if the backup fails.
+// A snapshot created without linstor.FlagCbt fails with
+// linstor.FailCbtFullBackupRequired, and a snapshot that already has a
+// session fails with linstor.FailInUse.
+// Requires LINSTOR 1.36.0 (REST API 1.30.0) or newer.
+func (n *ResourceService) StartCbtSession(ctx context.Context, resName, snapName, nodeName string) (CbtSession, error) {
+	var session CbtSession
+
+	req, err := n.client.newRequest("POST", "/v1/resource-definitions/"+resName+"/snapshots/"+snapName+"/cbt-session", struct {
+		Node string `json:"node"`
+	}{Node: nodeName})
+	if err != nil {
+		return CbtSession{}, err
+	}
+
+	_, err = n.client.doJSON(ctx, req, &session)
+	if err != nil {
+		return CbtSession{}, err
+	}
+
+	return session, nil
+}
+
+// GetCbtSession returns the open CBT session of a snapshot. It returns
+// NotFoundError if the snapshot or its session is missing, or if the
+// session is broken.
+func (n *ResourceService) GetCbtSession(ctx context.Context, resName, snapName string) (CbtSession, error) {
+	var session CbtSession
+
+	_, err := n.client.doGET(ctx, "/v1/resource-definitions/"+resName+"/snapshots/"+snapName+"/cbt-session", &session)
+	return session, err
+}
+
+// GetCbtExtents returns one page of the extents of a volume of a snapshot
+// with an open CBT session. In mode dirty, a snapshot without a tracking
+// interval, e.g. the first CBT snapshot of a volume, fails with
+// linstor.FailCbtFullBackupRequired. If the session is missing or broken,
+// it returns NotFoundError; finish the session and start a new one.
+func (n *ResourceService) GetCbtExtents(ctx context.Context, resName, snapName string, volNr int, opts ...*CbtExtentsOpts) (CbtExtents, error) {
+	var extents CbtExtents
+
+	opt, err := Optional(opts...)
+	if err != nil {
+		return CbtExtents{}, err
+	}
+
+	u, err := addOptions(fmt.Sprintf("/v1/resource-definitions/%s/snapshots/%s/cbt-session/volumes/%d/extents", resName, snapName, volNr), opt)
+	if err != nil {
+		return CbtExtents{}, fmt.Errorf("failed to encode CBT extents options: %w", err)
+	}
+
+	_, err = n.client.doGET(ctx, u, &extents)
+	return extents, err
+}
+
+// FinishCbtSession closes the CBT session of a snapshot and deletes its
+// temporary resource. Without a session it returns NotFoundError.
+func (n *ResourceService) FinishCbtSession(ctx context.Context, resName, snapName string) error {
+	_, err := n.client.doDELETE(ctx, "/v1/resource-definitions/"+resName+"/snapshots/"+snapName+"/cbt-session", nil)
 	return err
 }
 
