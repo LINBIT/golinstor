@@ -241,6 +241,9 @@ const FailPoolExhaustedBackupShippingTcpPort = (807 | MaskError)
 // ## Other failures ###
 const FailNotFoundLiveMigrateSource = (900 | MaskError)
 const FailExistsLiveMigrate = (901 | MaskError)
+const FailCbtFullBackupRequired = (967 | MaskError)
+const FailCbtStart = (968 | MaskError)
+const FailCbtNotSupported = (969 | MaskError)
 const FailPortBlockedDrbdAdjust = (970 | MaskError)
 const FailSnapshotRollbackInProgress = (971 | MaskError)
 const FailSpMixingNotAllowed = (972 | MaskError)
@@ -340,6 +343,7 @@ const ApiCrtNetIf = "CrtNetIf"
 const ApiCrtVlmDfn = "CrtVlmDfn"
 const ApiCrtSnapshot = "CrtSnapshot"
 const ApiCrtSnapshotMulti = "CrtSnapshotMulti"
+const ApiCrtCbtSession = "CrtCbtSession"
 const ApiCrtBackup = "CrtBackup"
 const ApiCrtStorPoolDfn = "CrtStorPoolDfn"
 const ApiCrtStorPool = "CrtStorPool"
@@ -411,6 +415,7 @@ const ApiDelNodeConn = "DelNodeConn"
 const ApiDelRscConn = "DelRscConn"
 const ApiDelVlmConn = "DelVlmConn"
 const ApiDelSnapshot = "DelSnapshot"
+const ApiDelCbtSession = "DelCbtSession"
 const ApiDelKvs = "DelKvs"
 const ApiDelRscGrp = "DelRscGrp"
 const ApiDelVlmGrp = "DelVlmGrp"
@@ -443,6 +448,8 @@ const ApiLstNetIf = "LstNetIf"
 const ApiLstVlmDfn = "LstVlmDfn"
 const ApiLstVlm = "LstVlm"
 const ApiLstSnapshotDfn = "LstSnapshotDfn"
+const ApiLstCbtSession = "LstCbtSession"
+const ApiLstCbtExtents = "LstCbtExtents"
 const ApiLstStorPool = "LstStorPool"
 const ApiLstStorPoolDfn = "LstStorPoolDfn"
 const ApiLstErrorReports = "LstErrorReports"
@@ -637,6 +644,9 @@ const KeyKeep = "Keep"
 const KeyAutoSnapshotNextId = "NextAutoId"
 const KeyTcpPortRange = "TcpPortRange"
 
+// ## Changed block tracking property keys (namespace NAMESPC_CBT) ###
+const KeyCbtId = "Id"
+
 // ## Backup shipping property keys ###
 const KeyBackupTimeout = "BackupTimeout"
 const KeyBackupS3Suffix = "S3KeySuffix"
@@ -652,6 +662,11 @@ const KeyCopyAllSnapsOnEvac = "CopyAllSnapsOnEvacuate"
 // ## Clone property keys ###
 const KeyUseZfsClone = "UseZFSClone"
 const KeyCloneDdBlocksize = "DdBlocksize"
+const KeyCloneTool = "Tool"
+const ValCloneToolAuto = "auto"
+const ValCloneToolQemuImg = "qemu-img"
+const ValCloneToolDd = "dd"
+const KeyCloneParallelRequests = "ParallelRequests"
 const KeyBalanceAfterClone = "BalanceAfterClone"
 const KeyBalanceAfterRestore = "BalanceAfterRestore"
 
@@ -711,6 +726,7 @@ const NamespcAutoplacer = "Autoplacer"
 const NamespcAutoplacerWeights = "Autoplacer/Weights"
 const NamespcSnapshotShipping = "SnapshotShipping"
 const NamespcAutoSnapshot = "AutoSnapshot"
+const NamespcCbt = "Cbt"
 const NamespcStltDevSymlinks = "Satellite/Device/Symlinks"
 const NamespcBackupShipping = "BackupShipping"
 const NamespcCluster = "Cluster"
@@ -917,6 +933,7 @@ const FlagCloning = "CLONING"
 const FlagFailed = "FAILED"
 const FlagRestoreTarget = "RESTORE_TARGET"
 const FlagRestoreFromSnapshot = "RESTORE_FROM_SNAPSHOT"
+const FlagCbt = "CBT"
 
 // ## Device layer kinds ###
 // enum generated in package -> "golinstor/devicelayerkind"
