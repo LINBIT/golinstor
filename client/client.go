@@ -543,7 +543,11 @@ func (c *Client) newRequest(method, path string, body interface{}) (*http.Reques
 }
 
 func (c *Client) curlify(req *http.Request) (string, error) {
-	cc, err := http2curl.GetCurlCommand(req)
+	logReq, err := redactedRequest(req)
+	if err != nil {
+		return "", err
+	}
+	cc, err := http2curl.GetCurlCommand(logReq)
 	if err != nil {
 		return "", err
 	}
