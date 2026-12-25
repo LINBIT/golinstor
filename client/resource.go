@@ -546,7 +546,8 @@ type ResourceProvider interface {
 	// RollbackSnapshot rolls back a snapshot from a specific resource
 	RollbackSnapshot(ctx context.Context, resName, snapName string) error
 	// StartCbtSession makes a CBT snapshot readable for a backup on the given
-	// node. The session stays until FinishCbtSession, even if the backup fails.
+	// node. With an empty nodeName LINSTOR picks a node that holds the snapshot.
+	// The session stays until FinishCbtSession, even if the backup fails.
 	// A snapshot created without linstor.FlagCbt fails with
 	// linstor.FailCbtFullBackupRequired, and a snapshot that already has a
 	// session fails with linstor.FailInUse.
@@ -897,7 +898,8 @@ func (n *ResourceService) RollbackSnapshot(ctx context.Context, resName, snapNam
 }
 
 // StartCbtSession makes a CBT snapshot readable for a backup on the given
-// node. The session stays until FinishCbtSession, even if the backup fails.
+// node. With an empty nodeName LINSTOR picks a node that holds the snapshot.
+// The session stays until FinishCbtSession, even if the backup fails.
 // A snapshot created without linstor.FlagCbt fails with
 // linstor.FailCbtFullBackupRequired, and a snapshot that already has a
 // session fails with linstor.FailInUse.
@@ -906,7 +908,7 @@ func (n *ResourceService) StartCbtSession(ctx context.Context, resName, snapName
 	var session CbtSession
 
 	req, err := n.client.newRequest("POST", "/v1/resource-definitions/"+resName+"/snapshots/"+snapName+"/cbt-session", struct {
-		Node string `json:"node"`
+		Node string `json:"node,omitempty"`
 	}{Node: nodeName})
 	if err != nil {
 		return CbtSession{}, err
