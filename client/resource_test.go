@@ -343,6 +343,11 @@ func TestCbtRequests(t *testing.T) {
 		"DELETE /v1/resource-definitions/res/snapshots/snap/cbt-session",
 	}, requests)
 	assert.Equal(t, `{"node":"node1"}`, startBody)
+
+	// LINSTOR only picks the node if the field is missing, it rejects "".
+	_, err = cl.Resources.StartCbtSession(t.Context(), "res", "snap", "")
+	assert.NoError(t, err)
+	assert.Equal(t, `{}`, startBody)
 }
 
 func TestCbtErrors(t *testing.T) {
